@@ -14,7 +14,7 @@ async function readJson(request: IncomingMessage): Promise<{ method: string; arg
   return JSON.parse(body);
 }
 
-interface MockOptions { requireAuth?: { username: string; password: string } }
+interface MockOptions { requireAuth?: { username: string; password: string }; version?: string }
 
 function mockTransmission(t: TestContext, options: MockOptions = {}) {
   const calls: { method: string; arguments: Record<string, unknown> }[] = [];
@@ -39,7 +39,7 @@ function mockTransmission(t: TestContext, options: MockOptions = {}) {
       calls.push({ method, arguments: args });
       response.setHeader('Content-Type', 'application/json');
       if (method === 'session-get') {
-        response.end(JSON.stringify({ result: 'success', arguments: { version: '4.0.5', 'download-dir': '/downloads', 'incomplete-dir-enabled': true, 'incomplete-dir': '/incomplete' } }));
+        response.end(JSON.stringify({ result: 'success', arguments: { version: options.version ?? '4.0.5', 'download-dir': '/downloads', 'incomplete-dir-enabled': true, 'incomplete-dir': '/incomplete' } }));
         return;
       }
       if (method === 'free-space') {
@@ -124,6 +124,16 @@ test('HTTP basic auth is sent when username/password are configured, and 401 map
   assert.equal(result.version, '4.0.5');
   const bad = new TransmissionClient({ url: base, username: 'admin', password: 'wrong' });
   assert.equal((await bad.test()).code, 'authentication');
+});
+
+test('accepts a Transmission version with a build hash suffix', async t => {
+  // Transmission 4.1.x reports its version as "4.1.5 (004527f8d1)"; the
+  // connection test and every session-backed call must accept it.
+  const { base } = await mockTransmission(t, { version: '4.1.5 (004527f8d1)' });
+  const client = new TransmissionClient({ url: base, username: '', password: '' });
+  const result = await client.test();
+  assert.equal(result.ok, true);
+  assert.equal(result.version, '4.1.5 (004527f8d1)');
 });
 
 test('an unconfigured client reports not_configured without a network call', async () => {

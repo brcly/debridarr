@@ -63,5 +63,7 @@ export async function checkConnection(check: (signal: AbortSignal) => Promise<st
   }
 }
 export function validVersion(value: unknown): value is string {
-  return typeof value === 'string' && /^v?\d+\.\d+[\w.+-]*$/.test(value) && value.length < 80;
+  // Some services append build metadata, e.g. Transmission 4.1.x reports
+  // "4.1.5 (004527f8d1)"; accept an optional trailing parenthesized suffix.
+  return typeof value === 'string' && /^v?\d+\.\d+[\w.+-]*(\s+\([^)]*\))?$/.test(value) && value.length < 80;
 }
