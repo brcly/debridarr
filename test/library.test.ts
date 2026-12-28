@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { buildManifest } from '../src/addon/manifest.js';
-import { catalogExtras, libraryMeta, libraryMetas } from '../src/addon/library.js';
+import { catalogExtras, cleanTitle, libraryMeta, libraryMetas, posterUrl } from '../src/addon/library.js';
 import { isPrepareTransferRequest, type Transfer } from '../src/application/types.js';
 
 const HASH = 'b'.repeat(40);
@@ -17,10 +17,10 @@ test('buildManifest advertises db catalog/meta only outside search mode', () => 
 
   for (const mode of ['store', 'both'] as const) {
     const m = buildManifest(mode);
-    assert.deepEqual(m.catalogs, [{
-      type: 'other', id: 'debridarr-library', name: 'Debridarr Library',
+    assert.deepEqual(m.catalogs, ['movie', 'series', 'other'].map(type => ({
+      type, id: 'debridarr-library', name: 'Debridarr Library',
       extra: [{ name: 'search', isRequired: false }, { name: 'skip', isRequired: false }],
-    }]);
+    })));
     assert.deepEqual(m.types, ['movie', 'series', 'other']);
     assert.deepEqual(m.resources, [
       { name: 'stream', types: ['movie', 'series', 'other'], idPrefixes: ['tt', 'db'] },
@@ -40,11 +40,31 @@ test('isPrepareTransferRequest guards persisted playback references', () => {
   assert.equal(isPrepareTransferRequest({ source: { infoHash: HASH }, origin: 'search', name: 'x', bytes: 1, selection: { file: { ...file, bytes: 0 }, behavior: 'allow-select' } }), false);
 });
 
-test('libraryMetas / libraryMeta map store items to db: catalog rows', () => {
+test('libraryMetas maps linked transfers to movie/series rows and unlinked to other', () => {
+  const items = [
+    item(),
+    item({ id: 'c'.repeat(40), name: 'Linked.Movie.2021.1080p.WEB-DL', media: { imdbId: 'tt7', type: 'movie' } }),
+    item({ id: 'd'.repeat(40), name: 'Linked.Movie.2021.2160p.WEB-DL', media: { imdbId: 'tt7', type: 'movie' } }),
+    item({ id: 'e'.repeat(40), name: 'Some.Show.S01E02.1080p.WEB-DL', media: { imdbId: 'tt8', type: 'series', season: 1, episode: 2 } }),
+    item({ id: 'f'.repeat(40), name: 'Some.Show.S01E03.1080p.WEB-DL', media: { imdbId: 'tt8', type: 'series', season: 1, episode: 3 } }),
+  ];
+  assert.deepEqual(libraryMetas(items, 'movie').metas, [{
+    id: 'tt7', type: 'movie', name: 'Linked Movie',
+    poster: 'https://images.metahub.space/poster/medium/tt7/img', posterShape: 'poster',
+    description: 'In your Debridarr library.',
+  }], 'copies of one title dedupe to a single poster row');
+  assert.deepEqual(libraryMetas(items, 'series').metas.map(meta => meta.id), ['tt8'], 'episodes dedupe to one series row');
+  assert.equal(libraryMetas(items, 'series').metas[0]?.name, 'Some Show');
+  assert.deepEqual(libraryMetas(items, 'other').metas, [
+    { id: `db:${HASH}`, type: 'other', name: 'Some.Pack.2021.1080p.WEB-DL', posterShape: 'square' },
+  ], 'only unlinked transfers stay in other');
+  assert.equal(libraryMetas(items, 'movie', { search: 'tt7' }).metas.length, 1, 'search matches the IMDb id');
+  assert.equal(posterUrl('tt7'), 'https://images.metahub.space/poster/medium/tt7/img');
+  assert.equal(cleanTitle('Torrent'), 'Torrent', 'no derivable title keeps the stored name');
+});
+
+test('libraryMeta maps store items to db: meta rows', () => {
   const items = [item(), item({ id: 'c'.repeat(40), name: 'Linked', media: { imdbId: 'tt7', type: 'movie' } })];
-  const { metas } = libraryMetas(items);
-  assert.deepEqual(metas[0], { id: `db:${HASH}`, type: 'other', name: 'Some.Pack.2021.1080p.WEB-DL', posterShape: 'square' });
-  assert.equal((metas[1] as { description?: string }).description, 'Linked to tt7');
 
   assert.equal(libraryMeta(items, 'db:not-a-hash'), undefined);
   assert.equal(libraryMeta(items, `db:${'d'.repeat(40)}`), undefined);
@@ -68,8 +88,7 @@ test('library catalog extras skip and search', () => {
   ];
   assert.deepEqual(catalogExtras(undefined), { skip: 0, search: '' });
   assert.deepEqual(catalogExtras('skip=1&search=Linked'), { skip: 1, search: 'Linked' });
-  assert.equal(libraryMetas(items, { skip: 1 }).metas.length, 1);
-  assert.equal(libraryMetas(items, { skip: 1 }).metas[0]?.name, 'Linked');
-  assert.equal(libraryMetas(items, { search: 'linked' }).metas.length, 1);
-  assert.equal(libraryMetas(items, { search: 'missing' }).metas.length, 0);
+  assert.equal(libraryMetas(items, 'other', { skip: 1 }).metas.length, 0, 'linked item left the other catalog');
+  assert.equal(libraryMetas(items, 'movie', { search: 'linked' }).metas.length, 1);
+  assert.equal(libraryMetas(items, 'movie', { search: 'missing' }).metas.length, 0);
 });

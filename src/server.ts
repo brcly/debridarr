@@ -284,8 +284,10 @@ export function createApp(deps: AppDeps) {
     const settings = deps.store.snapshot();
     if (settings.integrations.mode !== 'search' && deps.downloads) {
       const catalog = /^\/catalog\/([^/]+)\/([^/]+?)(?:\/(.+))?\.json$/.exec(inner);
-      if (catalog && decodeSafe(catalog[1]!) === 'other' && decodeSafe(catalog[2]!) === LIBRARY_CATALOG_ID) {
-        json(response, 200, libraryMetas(transferService(settings, deps.downloads).list(), catalogExtras(catalog[3])));
+      const catalogType = catalog ? decodeSafe(catalog[1]!) : '';
+      if (catalog && (catalogType === 'movie' || catalogType === 'series' || catalogType === 'other')
+        && decodeSafe(catalog[2]!) === LIBRARY_CATALOG_ID) {
+        json(response, 200, libraryMetas(transferService(settings, deps.downloads).list(), catalogType, catalogExtras(catalog[3])));
         return;
       }
       const meta = /^\/meta\/([^/]+)\/(.+)\.json$/.exec(inner);
