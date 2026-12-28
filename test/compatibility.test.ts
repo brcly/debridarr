@@ -46,7 +46,7 @@ test('Stremio addon protocol: search-mode manifest, empty streams, CORS, and sto
     types: string[]; catalogs: { type: string; id: string }[]; resources: { name: string; idPrefixes: string[] }[];
   };
   assert.deepEqual(storeManifest.types, ['movie', 'series', 'other']);
-  assert.equal(storeManifest.catalogs[0]?.id, 'debridarr-library');
+  assert.deepEqual(storeManifest.catalogs.map(c => `${c.type}/${c.id}`), ['movie/debridarr-library', 'series/debridarr-library', 'other/debridarr-library']);
   assert.ok(storeManifest.resources.some(r => r.name === 'stream' && r.idPrefixes.includes('db')));
   assert.ok(storeManifest.resources.some(r => r.name === 'meta' && r.idPrefixes.includes('db')));
 
@@ -61,6 +61,9 @@ test('Stremio addon protocol: search-mode manifest, empty streams, CORS, and sto
   assert.equal(catalog.metas.length, 1);
   assert.equal(catalog.metas[0]!.id, `db:${HASH}`);
   assert.equal(catalog.metas[0]!.type, 'other');
+
+  const movieCatalog = await (await fetch(`${store.addon}/catalog/movie/debridarr-library.json`)).json() as { metas: unknown[] };
+  assert.equal(movieCatalog.metas.length, 0, 'unlinked transfers stay out of the movie catalog');
 
   const skipped = await (await fetch(`${store.addon}/catalog/other/debridarr-library/skip=1.json`)).json() as { metas: unknown[] };
   assert.equal(skipped.metas.length, 0);
